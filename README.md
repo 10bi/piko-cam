@@ -4,19 +4,19 @@ Piko Cam is intended to receive a VDO.Ninja video stream on Windows and expose i
 
 ## Current milestone
 
-The repository currently contains the Windows CI workflow for building the DirectShow virtual-camera driver base:
+The repository now has a Windows CI workflow that builds the DirectShow virtual-camera driver base:
 
-- Workflow: [Build Piko Cam Driver](.github/workflows/build-driver.yml)
+- Workflow: [Windows Build](.github/workflows/windows-build.yml)
 - Upstream filter: [UnityCapture](https://github.com/schellingb/UnityCapture)
 - Target OS: Windows 10/11
 - Architectures: x64 and x86
 
-The driver package is only the virtual-camera component. It does **not** yet include the Piko Cam desktop receiver, VDO.Ninja/WebRTC decoding, or the frame bridge that feeds received video into the driver. Therefore this milestone is not the finished Piko Cam application and must not be described as a ready-to-use VDO.Ninja webcam.
+The driver package is only the virtual-camera component. It does **not** yet include the Piko Cam desktop receiver, VDO.Ninja/WebRTC decoding, or the frame bridge that feeds received video into the driver. This is not yet the finished Piko Cam application.
 
 ## Build the driver package
 
 1. Open the Actions tab.
-2. Select the Build Piko Cam Driver workflow.
+2. Select the Windows Build workflow.
 3. Click Run workflow.
 4. When the run completes, download the PikoCam-Driver-Windows artifact.
 
