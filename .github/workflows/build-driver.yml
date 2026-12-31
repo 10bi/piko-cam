@@ -1,0 +1,77 @@
+name: Build Piko Cam Driver
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-driver.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-driver:
+    runs-on: windows-2022
+    steps:
+      - name: Check out Piko Cam
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Check out DirectShow virtual camera source
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/schellingb/UnityCapture.git upstream/UnityCapture
+
+      - name: Build 64-bit DirectShow filter
+        shell: pwsh
+        run: |
+          msbuild upstream/UnityCapture/Source/UnityCaptureFilter.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+          if ($LASTEXITCODE -ne 0) { throw "The x64 DirectShow filter build failed." }
+
+      - name: Build 32-bit DirectShow filter
+        shell: pwsh
+        run: |
+          msbuild upstream/UnityCapture/Source/UnityCaptureFilter.sln /m /p:Configuration=Release /p:Platform=Win32 /verbosity:minimal
+          if ($LASTEXITCODE -ne 0) { throw "The Win32 DirectShow filter build failed." }
+
+      - name: Assemble driver package
+        shell: pwsh
+        run: |
+          $package = Join-Path $PWD "package/PikoCam-Driver"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+
+          $x64 = "upstream/UnityCapture/Source/Build/Release-UnityCaptureFilter64/UnityCaptureFilter64.dll"
+          $x86 = "upstream/UnityCapture/Source/Build/Release-UnityCaptureFilter32/UnityCaptureFilter32.dll"
+
+          if (!(Test-Path $x64)) { throw "Missing x64 filter output: $x64" }
+          if (!(Test-Path $x86)) { throw "Missing x86 filter output: $x86" }
+
+          Copy-Item $x64 $package
+          Copy-Item $x86 $package
+          Copy-Item "upstream/UnityCapture/Install/Install.bat" $package
+          Copy-Item "upstream/UnityCapture/Install/Uninstall.bat" $package
+          Copy-Item "upstream/UnityCapture/README.md" (Join-Path $package "UPSTREAM-README.md")
+
+          @"
+          Piko Cam DirectShow Driver Base
+
+          This package contains the UnityCapture DirectShow filter built from its upstream source.
+          It is a driver component only. It does not yet include the Piko Cam VDO.Ninja receiver
+          application or the frame bridge that sends decoded browser video into this filter.
+
+          To register the filter, run Install.bat as Administrator.
+          To unregister it, run Uninstall.bat as Administrator.
+
+          Upstream project: https://github.com/schellingb/UnityCapture
+          License: the upstream filter is MIT-licensed. See UPSTREAM-README.md.
+          "@ | Set-Content -Encoding utf8 (Join-Path $package "README.txt")
+
+      - name: Upload driver package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PikoCam-Driver-Windows
+          path: package/PikoCam-Driver/
+          if-no-files-found: error
+          retention-days: 14
