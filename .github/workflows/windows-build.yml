@@ -26,50 +26,54 @@ jobs:
       - name: Locate Visual Studio build tools
         uses: microsoft/setup-msbuild@v2
 
-      - name: Build DirectShow filter
+      - name: Build 64-bit DirectShow filter
         shell: pwsh
         run: |
-          $solutions = Get-ChildItem -Path "third_party/UnityCapture" -Recurse -Filter "*.sln"
-          if (-not $solutions) {
-            throw "UnityCapture solution file was not found."
-          }
+          msbuild third_party/UnityCapture/Source/UnityCaptureFilter.sln /m /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0 /verbosity:minimal
+          if ($LASTEXITCODE -ne 0) { throw "The x64 DirectShow filter build failed." }
 
-          foreach ($solution in $solutions) {
-            Write-Host "Building $($solution.FullName)"
-            msbuild $solution.FullName /m /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0
-            if ($LASTEXITCODE -ne 0) {
-              throw "Build failed for $($solution.FullName)"
-            }
-          }
-
-      - name: Collect build outputs
+      - name: Build 32-bit DirectShow filter
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "artifacts" | Out-Null
+          msbuild third_party/UnityCapture/Source/UnityCaptureFilter.sln /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0 /verbosity:minimal
+          if ($LASTEXITCODE -ne 0) { throw "The x86 DirectShow filter build failed." }
 
-          $binaries = Get-ChildItem -Path "third_party/UnityCapture" -Recurse -File |
-            Where-Object {
-              $_.Extension -in @(".dll", ".lib") -and
-              $_.FullName -match "[\\/]x64[\\/]Release[\\/]"
-            }
+      - name: Assemble driver package
+        shell: pwsh
+        run: |
+          $package = Join-Path $PWD "artifacts/PikoCam-Driver"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
 
-          if (-not $binaries) {
-            throw "No x64 Release binaries were produced."
-          }
+          $x64 = "third_party/UnityCapture/Source/Build/Release-UnityCaptureFilter64/UnityCaptureFilter64.dll"
+          $x86 = "third_party/UnityCapture/Source/Build/Release-UnityCaptureFilter32/UnityCaptureFilter32.dll"
 
-          foreach ($binary in $binaries) {
-            Copy-Item $binary.FullName -Destination "artifacts"
-          }
+          if (!(Test-Path $x64)) { throw "Missing x64 filter output: $x64" }
+          if (!(Test-Path $x86)) { throw "Missing x86 filter output: $x86" }
 
-          if (Test-Path "third_party/UnityCapture/Install") {
-            Copy-Item "third_party/UnityCapture/Install" "artifacts/Install" -Recurse -Force
-          }
+          Copy-Item $x64 $package
+          Copy-Item $x86 $package
+          Copy-Item "third_party/UnityCapture/Install/Install.bat" $package
+          Copy-Item "third_party/UnityCapture/Install/Uninstall.bat" $package
+          Copy-Item "third_party/UnityCapture/README.md" (Join-Path $package "UPSTREAM-README.md")
 
-          Get-ChildItem "artifacts" -Recurse
+          @"
+          Piko Cam DirectShow Driver Base
 
-      - name: Upload virtual camera build artifact
+          This package contains the UnityCapture DirectShow filter built from its upstream source.
+          It is a driver component only. It does not yet include the Piko Cam VDO.Ninja receiver
+          application or the frame bridge that sends decoded browser video into this filter.
+
+          To register the filter, run Install.bat as Administrator.
+          To unregister it, run Uninstall.bat as Administrator.
+
+          Upstream project: https://github.com/schellingb/UnityCapture
+          License: the upstream filter is MIT-licensed. See UPSTREAM-README.md.
+          "@ | Set-Content -Encoding utf8 (Join-Path $package "README.txt")
+
+      - name: Upload virtual camera driver artifact
         uses: actions/upload-artifact@v4
         with:
-          name: piko-cam-virtual-camera-prerequisite
-          path: artifacts/**
+          name: PikoCam-Driver-Windows
+          path: artifacts/PikoCam-Driver/
           if-no-files-found: error
+          retention-days: 14
