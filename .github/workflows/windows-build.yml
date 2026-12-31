@@ -1,0 +1,75 @@
+name: Windows Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-virtual-camera:
+    runs-on: windows-2022
+    steps:
+      - name: Check out Piko Cam
+        uses: actions/checkout@v4
+
+      - name: Check out DirectShow camera dependency
+        uses: actions/checkout@v4
+        with:
+          repository: schellingb/UnityCapture
+          ref: master
+          path: third_party/UnityCapture
+
+      - name: Locate Visual Studio build tools
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build DirectShow filter
+        shell: pwsh
+        run: |
+          $solutions = Get-ChildItem -Path "third_party/UnityCapture" -Recurse -Filter "*.sln"
+          if (-not $solutions) {
+            throw "UnityCapture solution file was not found."
+          }
+
+          foreach ($solution in $solutions) {
+            Write-Host "Building $($solution.FullName)"
+            msbuild $solution.FullName /m /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0
+            if ($LASTEXITCODE -ne 0) {
+              throw "Build failed for $($solution.FullName)"
+            }
+          }
+
+      - name: Collect build outputs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "artifacts" | Out-Null
+
+          $binaries = Get-ChildItem -Path "third_party/UnityCapture" -Recurse -File |
+            Where-Object {
+              $_.Extension -in @(".dll", ".lib") -and
+              $_.FullName -match "[\\/]x64[\\/]Release[\\/]"
+            }
+
+          if (-not $binaries) {
+            throw "No x64 Release binaries were produced."
+          }
+
+          foreach ($binary in $binaries) {
+            Copy-Item $binary.FullName -Destination "artifacts"
+          }
+
+          if (Test-Path "third_party/UnityCapture/Install") {
+            Copy-Item "third_party/UnityCapture/Install" "artifacts/Install" -Recurse -Force
+          }
+
+          Get-ChildItem "artifacts" -Recurse
+
+      - name: Upload virtual camera build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: piko-cam-virtual-camera-prerequisite
+          path: artifacts/**
+          if-no-files-found: error
